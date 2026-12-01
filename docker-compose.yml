@@ -1,0 +1,75 @@
+# SmartPen — multi-container stack
+# Start everything:   docker compose up -d --build
+# Follow logs:        docker compose logs -f
+# Stop:               docker compose down
+
+services:
+
+  flask-dashboard:            # receives sensor data from the pen (TCP 9000) + REST API (5050)
+    build: ./flask-dashboard
+    container_name: smartpen-dash
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+      - "9000:9000"
+    volumes:
+      - dataset-vol:/app/dataset
+    networks:
+      - smartpen-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 5050), 2)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  streamlit-dashboard:        # web UI on http://localhost:8501
+    build: ./streamlit-dashboard
+    container_name: smartpen-ui
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./ml-classifier:/app/ml-classifier:ro
+    networks:
+      - smartpen-net
+    depends_on:
+      flask-dashboard:
+        condition: service_healthy
+
+  ml-classifier:              # trains the SVM model on the collected dataset
+    build: ./ml-classifier
+    container_name: smartpen-ml
+    restart: "no"
+    volumes:
+      - dataset-vol:/dataset:ro          # classifier.py reads ../dataset (= /dataset)
+      - ./ml-classifier/artifacts:/app/artifacts
+    networks:
+      - smartpen-net
+    depends_on:
+      flask-dashboard:
+        condition: service_healthy
+
+  realtime-predictor:         # live inference on the incoming sensor stream (simulation mode by default)
+    build: ./ml-classifier
+    container_name: smartpen-realtime
+    command: python -u realtime_predict.py --mode simulation --hz 50
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./ml-classifier/artifacts:/app/artifacts:ro
+    networks:
+      - smartpen-net
+    profiles: ["realtime"]      # start with: docker compose --profile realtime up -d
+
+volumes:
+  dataset-vol:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: "./dataset"
+
+networks:
+  smartpen-net:
+    driver: bridge

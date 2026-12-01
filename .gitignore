@@ -1,0 +1,21 @@
+# Secrets — never commit
+.env
+firmware/smartpen/secrets.h
+
+# Private data and trained models (kept in the private repo only)
+dataset/*
+!dataset/README.md
+ml-classifier/artifacts/*
+!ml-classifier/artifacts/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
